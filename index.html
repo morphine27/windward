@@ -4353,8 +4353,8 @@ WW.scenes = (function () {
           { who: 'tik', text: 'Pintar! Balok itu penopang darurat Master. Tanpa ganjalan, ia akan jatuh menimpa rangkaian.' }
         ]);
       } else {
-        // A genuine failed attempt at the blocker: count it. After two, the
-        // game starts pointing at the sub-step itself (game.js subTarget /
+        // A genuine failed attempt at the blocker: count it. From the first
+        // one on, the game points at the sub-step itself (game.js subTarget /
         // subToolItem — a dimmer marker on the toolbox, or a pulsing frame
         // on the pasak in the bag). The proxy's verdict: "makin tajam
         // penunjuknya, makin bingung saat ia menunjuk hal yang bukan jalan
@@ -6725,6 +6725,7 @@ var WW = window.WW || (window.WW = {});
     var id = QUEST_SPOT[q];
     if (q === 'c1_oli') id = S.oiled ? null : (WW.inventory.has('oil') ? 'hinge' : 'oilcan');
     else if (q === 'c2_gigi') id = !S.gearFreed.big ? 'gearbig' : !S.gearFreed.mid ? 'gearmid' : 'gearsmall';
+    else if (q === 'c2_keluar') id = S.level === 'high' ? 'ladder' : 'door'; // the exit door is on the lower level: from the gantry, the way out starts at the ladder down
     else if (q === 'c4_dentang') id = S.wound ? 'lock' : 'crank';
     if (!id) return null;
     var list = allHotspots();
@@ -6768,13 +6769,15 @@ var WW = window.WW || (window.WW = {});
   }
   // ——— sub-step signposts (proxy playtest Bab 2 lesson, 2026-12-09) ———
   // A quest's marked target can hide a sub-step (the pasak behind the gear).
-  // Once the player has genuinely failed at that blocker twice, the sub-step
-  // earns its own, dimmer signpost: the toolbox in the world while the tool
-  // is still out there, then a pulsing frame on the tool in the bag.
+  // From the FIRST genuine failure at that blocker, the sub-step earns its
+  // own, dimmer signpost: the toolbox in the world while the tool is still
+  // out there, then a pulsing frame on the tool in the bag. (Threshold was
+  // two failures; the Bab 2 regression playtest asked for one — the steps
+  // before the first signpost felt under-guided.)
   function subTarget() {
     var S = WW.state;
     if (S.quest !== 'c2_gigi' || !S.gearBlock) return null;
-    if ((S.questFails.c2_gigi || 0) < 2) return null;
+    if ((S.questFails.c2_gigi || 0) < 1) return null;
     if (WW.inventory.has('pasak')) return null; // the bag glow takes over
     var list = allHotspots();
     for (var i = 0; i < list.length; i++) {
@@ -6786,7 +6789,7 @@ var WW = window.WW || (window.WW = {});
   function subToolItem() {
     var S = WW.state;
     if (S.quest !== 'c2_gigi' || !S.gearBlock) return null;
-    if ((S.questFails.c2_gigi || 0) < 2) return null;
+    if ((S.questFails.c2_gigi || 0) < 1) return null;
     if (!WW.inventory.has('pasak')) return null;
     if (WW.inventory.selected() === 'pasak') return null;
     return 'pasak';
