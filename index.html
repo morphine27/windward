@@ -128,6 +128,8 @@ WW.freshState = function () {
     gearFreed: { big: false, mid: false, small: false },
     dialTaken: false,
     tikChoice: null,            // null | 'tik' | 'tok' | 'mediate'
+    tikArgued: false,           // the fairies' quarrel has been heard (it plays once, not per gear touch)
+    questFails: {},             // quest id -> failed attempts at its blocker (drives the sub-step hints)
 
     // — Bab 3: the rooftops —
     roofDone: { roof1: false, roof2: false, roof3: false },
@@ -2900,6 +2902,15 @@ WW.inventory = (function () {
         ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3;
         roundRect(ctx, r.x - 3, r.y - 3, r.w + 6, r.h + 6, 8); ctx.stroke();
       }
+      if (items[i] && WW.subToolItem && WW.subToolItem() === items[i]) {
+        // The sub-step hint: after repeated failures at a blocked target,
+        // the TOOL that unblocks it pulses quietly in the bag (Bab 2's
+        // pasak lesson — the tool was carried for 24 blind steps).
+        var pu = 0.55 + 0.45 * Math.sin((WW.now || 0) * 5);
+        ctx.strokeStyle = 'rgba(255,216,115,' + pu.toFixed(3) + ')';
+        ctx.lineWidth = 3;
+        roundRect(ctx, r.x - 3, r.y - 3, r.w + 6, r.h + 6, 8); ctx.stroke();
+      }
       if (items[i]) WW.art.drawItemIcon(ctx, items[i], r.x + r.w / 2, r.y + r.h / 2, r.w * 0.74);
     }
     if (selected && DEFS[selected]) {
@@ -4319,7 +4330,18 @@ WW.scenes = (function () {
     var st = S(), sel = inv().selected();
     var key = id === 'gearbig' ? 'big' : id === 'gearmid' ? 'mid' : 'small';
     var names = { big: 'TERBESAR', mid: 'SEDANG', small: 'TERKECIL' };
-    if (!st.tikChoice) { tikArgument(); return; }
+    if (!st.tikChoice) {
+      if (!st.tikArgued) tikArgument();
+      else {
+        // The quarrel is heard ONCE. Coming back undecided re-offers the
+        // choice behind a single reminder line — the full argument used to
+        // replay here and swallow every gear interaction behind it (proxy
+        // playtest Bab 2, 2026-12-09: ~30 steps eaten by the loop).
+        say('pip', '(Tik dan Tok masih bertengkar soal siapa yang terakhir memutar jam. Aku harus memilih sikap — sekali ini saja — lalu kami bisa bekerja.)');
+        tikChoicePrompt();
+      }
+      return;
+    }
     if (st.gearFreed[key]) { say('pip', 'Gigi itu sudah bebas dan berputar dengan senang.'); return; }
     if (key === 'big' && st.gearBlock) {
       if (sel === 'pasak') {
@@ -4331,7 +4353,21 @@ WW.scenes = (function () {
           { who: 'tik', text: 'Pintar! Balok itu penopang darurat Master. Tanpa ganjalan, ia akan jatuh menimpa rangkaian.' }
         ]);
       } else {
-        say('tok', 'Gigi terbesar tersangkut BALOK kayu, Magang. Ganjal dulu baloknya pakai pasak — ada di kotak perkakas mini — baru bebaskan giginya.');
+        // A genuine failed attempt at the blocker: count it. After two, the
+        // game starts pointing at the sub-step itself (game.js subTarget /
+        // subToolItem — a dimmer marker on the toolbox, or a pulsing frame
+        // on the pasak in the bag). The proxy's verdict: "makin tajam
+        // penunjuknya, makin bingung saat ia menunjuk hal yang bukan jalan
+        // keluar" — so the sub-step gets its own signpost.
+        st.questFails.c2_gigi = (st.questFails.c2_gigi || 0) + 1;
+        if (sel) {
+          sayAll([
+            { who: 'pip', text: 'Bukan dengan ' + (inv().DEFS[sel] ? inv().DEFS[sel].name : 'itu') + ' — gigi ini bukan minta diputar. Ada sesuatu yang MENGGANJALNYA.' },
+            { who: 'tok', text: 'Gigi terbesar tersangkut BALOK kayu, Magang. Ganjal dulu baloknya pakai pasak — ada di kotak perkakas mini — baru bebaskan giginya.' }
+          ]);
+        } else {
+          say('tok', 'Gigi terbesar tersangkut BALOK kayu, Magang. Ganjal dulu baloknya pakai pasak — ada di kotak perkakas mini — baru bebaskan giginya.');
+        }
       }
       return;
     }
@@ -4369,11 +4405,19 @@ WW.scenes = (function () {
 
   function tikArgument() {
     var st = S();
+    st.tikArgued = true;
     sayAll([
       { who: 'tik', text: 'Sebelum kau menyentuh gigi-gigi itu — kita harus menyelesaikan ini. TOK yang terakhir memutar jam, dan dia yang mengacaukannya!' },
       { who: 'tok', text: 'AKU?! Tik yang memutar terlalu cepat! Master sampai harus melepas rodanya sendiri gara-gara—' },
       { who: 'pip', text: '(Mereka akan bertengkar semalaman kalau kubiarkan. Aku harus memilih sikap.)' }
     ]);
+    tikChoicePrompt();
+  }
+
+  // The mediation choice, kept separate so a player who returns to the gears
+  // with the quarrel already heard is re-offered the decision at once.
+  function tikChoicePrompt() {
+    var st = S();
     function done(choice, lines) {
       st.tikChoice = choice;
       // The choice has a visible consequence, spoken at once — and the
@@ -6691,17 +6735,19 @@ var WW = window.WW || (window.WW = {});
     return null;
   }
   function drawMarker(x, y, t, big) {
-    var bob = Math.sin(t * 3.2) * (big ? 6 : 5);
-    var yy = y - (big ? 46 : 32) + bob;
-    var r = big ? 24 : 16;
+    var sub = big === 'sub'; // the dimmer sub-step signpost: smaller, paler, calmer
+    var bob = Math.sin(t * (sub ? 2.1 : 3.2)) * (big === true ? 6 : 5);
+    var yy = y - (big === true ? 46 : sub ? 28 : 32) + bob;
+    var r = big === true ? 24 : sub ? 13 : 16;
     ctx.save();
+    if (sub) ctx.globalAlpha = 0.8;
     var ph = (t % 1.6) / 1.6;
-    ctx.globalAlpha = (1 - ph) * 0.55;
-    ctx.strokeStyle = '#ffd873'; ctx.lineWidth = 3;
-    var rr2 = 14 + ph * (big ? 34 : 24);
+    ctx.globalAlpha = (1 - ph) * (sub ? 0.35 : 0.55);
+    ctx.strokeStyle = sub ? '#d8c49a' : '#ffd873'; ctx.lineWidth = sub ? 2 : 3;
+    var rr2 = 14 + ph * (big === true ? 34 : sub ? 18 : 24);
     ctx.beginPath(); ctx.ellipse(x, y + 4, rr2, rr2 * 0.32, 0, 0, Math.PI * 2); ctx.stroke();
-    ctx.globalAlpha = 1;
-    ctx.fillStyle = '#ffd873';
+    ctx.globalAlpha = sub ? 0.85 : 1;
+    ctx.fillStyle = sub ? '#d8c49a' : '#ffd873';
     ctx.strokeStyle = '#7a5c1c'; ctx.lineWidth = 2.5;
     ctx.beginPath();
     ctx.moveTo(x, yy - r); ctx.lineTo(x + r * 0.7, yy); ctx.lineTo(x, yy + r); ctx.lineTo(x - r * 0.7, yy);
@@ -6719,6 +6765,40 @@ var WW = window.WW || (window.WW = {});
       if (sel && sel.id === tg.id) return; // already chosen: the bar takes over
     }
     drawMarker(tg.x, tg.y, t, true);
+  }
+  // ——— sub-step signposts (proxy playtest Bab 2 lesson, 2026-12-09) ———
+  // A quest's marked target can hide a sub-step (the pasak behind the gear).
+  // Once the player has genuinely failed at that blocker twice, the sub-step
+  // earns its own, dimmer signpost: the toolbox in the world while the tool
+  // is still out there, then a pulsing frame on the tool in the bag.
+  function subTarget() {
+    var S = WW.state;
+    if (S.quest !== 'c2_gigi' || !S.gearBlock) return null;
+    if ((S.questFails.c2_gigi || 0) < 2) return null;
+    if (WW.inventory.has('pasak')) return null; // the bag glow takes over
+    var list = allHotspots();
+    for (var i = 0; i < list.length; i++) {
+      var h = list[i];
+      if (h.id === 'toolbox' && (!h.live || h.live())) return { kind: 'spot', id: 'toolbox', x: h.x + h.w / 2, y: h.y };
+    }
+    return null;
+  }
+  function subToolItem() {
+    var S = WW.state;
+    if (S.quest !== 'c2_gigi' || !S.gearBlock) return null;
+    if ((S.questFails.c2_gigi || 0) < 2) return null;
+    if (!WW.inventory.has('pasak')) return null;
+    if (WW.inventory.selected() === 'pasak') return null;
+    return 'pasak';
+  }
+  WW.subToolItem = subToolItem; // inventory.js paints the pulsing bag frame
+  function drawSubMarker(t) {
+    if (WW.dialogue.showing()) return;
+    var tg = subTarget();
+    if (!tg) return;
+    var sel = resolveSpot();
+    if (sel && sel.id === tg.id) return;
+    drawMarker(tg.x, tg.y, t, 'sub');
   }
   var USE_TARGETS = {
     oil: ['hinge', 'clockface'], key: ['lock'], cheese: ['cat', 'moth'],
@@ -6820,6 +6900,7 @@ var WW = window.WW || (window.WW = {});
     drawGlints(t);
     drawUseTargets(t);
     drawQuestMarker(t);
+    drawSubMarker(t);
 
     // The hovered hotspot's name (desktop) — clarity for the mouse.
     if (hover && hover.label && !WW.dialogue.showing() && (!selSpot || hover.id !== selSpot.id)) {
@@ -6863,6 +6944,8 @@ var WW = window.WW || (window.WW = {});
     dialogue: WW.dialogue,
     quests: WW.quests,
     questTarget: questTarget,
+    subTarget: subTarget,
+    subToolItem: subToolItem,
     start: function () { WW.onNewGame(); WW.ui.skipIntro(); },
     // tap(id) mirrors the real pointer path exactly: a nav/mechanic
     // hotspot acts at once; with a bag item chosen, a thing is SELECTED in
