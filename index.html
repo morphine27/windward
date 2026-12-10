@@ -358,13 +358,13 @@ WW.QUESTS = [
   { id: 'c4_bersih', ch: 4, label: 'Urutan Terakhir 1 — bersihkan dudukan roda (OLI)',
     tracker: 'Urutan Terakhir: BERSIHKAN dudukan roda di jam (OLI)',
     hints: ['Urutan Terakhir menggabungkan semua aturan: bersihkan → pasang besar ke kecil → putar → kunci.',
-            'Buka panel jam (ketuk muka jam), lalu usap dudukannya dengan kain lap bersihmu... atau oli seperti biasa.',
-            'Ketuk muka jam untuk membuka panel → pilih kaleng oli → ketuk dudukan roda di dalam panel.'] },
+            'Pilih kaleng oli di tas, lalu ketuk panel jam (muka jam) untuk membersihkan dudukan rodanya.',
+            'Kaleng oli → ketuk panel jam. Itu langkah BERSIHKAN dari Urutan Terakhir.'] },
   { id: 'c4_pasang', ch: 4, label: 'Urutan Terakhir 2 — pasang gigi: terbesar → terkecil',
     tracker: 'Urutan Terakhir: PASANG Roda Jantung → Roda Bersih → Pengatur Bulan',
-    hints: ['Pasang dari yang terbesar ke terkecil, seperti membebaskan gigi di Bab 2.',
-            'Roda Jantung dulu (terbesar), lalu Roda Gigi Bersih dari Bab 1, terakhir Pengatur Bulan.',
-            'Pilih Roda Jantung → ketuk panel jam. Lalu Roda Bersih → panel. Lalu Pengatur Bulan → panel.'] },
+    hints: ['Pasang dari yang terbesar ke terkecil, seperti membebaskan gigi di Bab 2. Roda yang dibutuhkan berdenyut di tasmu.',
+            'Roda Jantung dulu (terbesar). Berikutnya Roda Gigi Bersih — kalau belum ada, buatlah: gosok roda berkarat dengan kain lap (pilih satu di tas, ketuk yang lain, GABUNGKAN). Terakhir Pengatur Bulan.',
+            'Pilih Roda Jantung → ketuk panel jam. Buat Roda Bersih (kain lap + roda berkarat) → pilih → panel. Lalu Pengatur Bulan → panel.'] },
   { id: 'c4_hadapi', ch: 4, label: 'Hadapi Inspektur Vane dengan bukti',
     tracker: 'Seseorang mengetuk pintu... Hadapi Inspektur Vane!',
     hints: ['Vane datang sebelum fajar. Bukti adalah senjatamu: tanda terima, nama Elena, atau saksi Tik & Tok.',
@@ -3458,6 +3458,30 @@ WW.quests = (function () {
     return true;
   }
 
+  // trackerText(): the one-line mission as it stands RIGHT NOW. Multi-step
+  // quests tick their finished sub-steps (Bab 4 playtest: after winding,
+  // the old label still read "PUTAR jam, lalu BUKA…" with no sign PUTAR was
+  // done, so the player kept re-winding). The Roda Bersih stage likewise
+  // names its recipe when the clean gear does not exist yet, and c3_pulang
+  // names the rope before the hatch.
+  function trackerText() {
+    var S = WW.state, q = current();
+    if (!q) return '—';
+    if (q.id === 'c4_dentang' && S.wound)
+      return '✓ PUTAR jam → BUKA pintu ke fajar';
+    if (q.id === 'c4_pasang' && S.finalStage === 2 && !WW.inventory.has('gearC'))
+      return 'PASANG Roda Bersih: buat dulu — kain lap + roda berkarat';
+    if (q.id === 'c4_pasang' && S.finalStage === 1)
+      return 'Urutan Terakhir: PASANG Roda Jantung (terbesar)';
+    if (q.id === 'c4_pasang' && S.finalStage === 2)
+      return 'Urutan Terakhir: PASANG Roda Gigi Bersih';
+    if (q.id === 'c4_pasang' && S.finalStage === 3)
+      return 'Urutan Terakhir: PASANG Pengatur Bulan (terkecil)';
+    if (q.id === 'c3_pulang' && !WW.inventory.has('rope'))
+      return 'Pulang ke bengkel — ambil TALI dulu, baru turun';
+    return q.tracker;
+  }
+
   // hint(): the next level of Anselm's help for the current step — free,
   // endless, and never a punishment. Returns {level, text}.
   function hint() {
@@ -3478,6 +3502,7 @@ WW.quests = (function () {
 
   return {
     current: current,
+    trackerText: trackerText,
     set: set,
     complete: complete,
     isDone: isDone,
@@ -3530,6 +3555,25 @@ WW.scenes = (function () {
   function chainSolved(chain) {
     var st = S();
     if (st.chainWrong) st.chainWrong[chain] = 0;
+  }
+
+  // — Bab 4 gear stages, shared by the panel verb, the panel dialogue and
+  // the signposts in game.js. finalStage: 1 needs the Heart Gear, 2 the
+  // Clean Gear, 3 the Moon Dial.
+  function finalNeed(st) {
+    return st.finalStage === 1 ? 'heartgear' : st.finalStage === 2 ? 'gearC' : st.finalStage === 3 ? 'moondial' : null;
+  }
+  var FINAL_NEED_NAME = { heartgear: 'Roda Jantung (terbesar)', gearC: 'Roda Gigi Bersih', moondial: 'Pengatur Bulan (terkecil)' };
+  // A genuine failure at the gear-install stage: counted, because from the
+  // first one the sub-step signposts (game.js) start pointing at the rag /
+  // rusty gear — the Bab 2 pasak system, now for the Roda Bersih recipe the
+  // Bab 3–4 proxy never found.
+  function failPasang() {
+    var st = S();
+    st.questFails = st.questFails || {};
+    st.questFails.c4_pasang = (st.questFails.c4_pasang || 0) + 1;
+    WW.save();
+    return st.questFails.c4_pasang;
   }
 
   function gotoScene(id) {
@@ -3723,13 +3767,27 @@ WW.scenes = (function () {
         { id: 'clockface', x: 878, y: 160, w: 196, h: 196, stand: 976,
           live: function () { return true; },
           label: function () { return st.chapter === 4 ? 'Panel Jam Besar' : 'Jam Besar'; },
-          verbs: function () { return [{ verb: 'main', label: st.chapter === 4 ? 'BUKA PANEL' : 'LIHAT' }]; } },
+          // The verb says what will actually happen (Bab 3–4 playtest: the
+          // old BUKA PANEL only yielded dialogue, so it was pressed in a
+          // loop). With the needed gear selected it names the install;
+          // otherwise it honestly offers a look, and the dialogue + the
+          // bag glow point at the gear to select.
+          verbs: function () {
+            if (st.chapter !== 4) return [{ verb: 'main', label: 'LIHAT' }];
+            var sel2 = inv().selected(), need2 = finalNeed(st);
+            if (st.quest === 'c4_bersih' && sel2 === 'oil') return [{ verb: 'main', label: 'BERSIHKAN PANEL' }];
+            if (st.quest === 'c4_pasang' && need2 && sel2 === need2)
+              return [{ verb: 'main', label: 'PASANG ' + FINAL_NEED_NAME[need2].replace(/ \(.*\)$/, '').toUpperCase() }];
+            return [{ verb: 'main', label: 'LIHAT PANEL' }];
+          } },
         { id: 'smalldoor', x: 930, y: 536, w: 92, h: 132, stand: 976, nav: true,
           live: function () { return st.doorRevealed; }, label: function () { return 'Pintu Kecil di Badan Jam'; } },
         { id: 'crank', x: 1090, y: 368, w: 52, h: 76, stand: 1062,
           live: function () { return true; },
-          label: function () { return st.wound ? 'Engkol Pemutar' : 'Engkol Pemutar Jam'; },
-          verbs: function () { return [{ verb: 'main', label: 'PUTAR' }]; } },
+          label: function () { return (st.chapter === 4 && st.quest === 'c4_dentang' && st.wound) ? 'Engkol Pemutar (sudah diputar ✓)' : 'Engkol Pemutar Jam'; },
+          verbs: function () {
+            return [{ verb: 'main', label: (st.chapter === 4 && st.quest === 'c4_dentang' && st.wound) ? 'SUDAH DIPUTAR ✓' : 'PUTAR' }];
+          } },
         { id: 'lock', x: 1142, y: 428, w: 52, h: 76, stand: 1108,
           live: function () { return true; },
           label: function () { return inv().selected() === 'key' ? 'Buka Kunci Pintu' : 'Gembok Pintu'; },
@@ -3806,7 +3864,7 @@ WW.scenes = (function () {
           else say('master', 'Kering seperti khotbah, engsel itu. Ia perlu oli sebelum apa pun bergerak — kalengnya ada di meja.');
           break;
         case 'crank':
-          if (st.chapter === 4) { workshopFinalCrank(); break; }
+          if (st.chapter === 4) { workshopFinalCrank(sel); break; }
           if (st.chapter !== 1) { say('pip', 'Jamnya sudah berdetak. Nanti, untuk fajar, kita putar sekali lagi.'); break; }
           if (sel === 'cheese') { refuse('Jam tidak bisa diputar pakai keju. Sudah pernah kucoba, tahun 1911.', 'Berikutnya: PUTAR dengan tangan kosong.'); break; }
           if (sel === 'key') { refuse('Engkol bukan gembok, Nak. Tangan. Pakai tanganmu.', 'Berikutnya: PUTAR dengan tangan kosong.'); break; }
@@ -3953,13 +4011,16 @@ WW.scenes = (function () {
           { who: 'master', text: 'Bagus. Sekarang pasang, dari yang terbesar ke yang terkecil. Seperti membebaskan, tapi terbalik arahnya.' }
         ]);
         WW.quests.set('c4_pasang');
-      } else if (sel) { inv().deselect(); say('pip', 'Bukan itu dulu. Dudukan rodanya harus dibersihkan — dengan oli, seperti biasa.'); }
-      else say('master', 'Buka panelnya dalam hatimu, Nak: dudukan roda di dalam kotor oleh debu setahun. Bersihkan dulu — pilih kaleng oli, lalu ketuk panel ini.');
+      } else if (sel === 'rag') { inv().deselect(); say('pip', 'Lap saja cuma memindahkan debu dudukan ini. Ia perlu oli dulu — pilih kaleng oli, lalu ketuk panelnya.'); }
+      else if (sel === 'gearR') { inv().deselect(); say('pip', 'Roda itu masih berkarat, dan dudukannya pun belum bersih. Urutannya: oli ke panel dulu; roda berkarat digosok kain lap nanti.'); }
+      else if (sel === 'heartgear' || sel === 'gearC' || sel === 'moondial') { inv().deselect(); say('master', 'Rodanya belum, Nak — dudukannya masih kotor. Bersihkan dulu dengan oli, baru pasang besar ke kecil.'); }
+      else if (sel) { inv().deselect(); say('pip', 'Bukan itu dulu. Dudukan rodanya harus dibersihkan — dengan oli, seperti biasa.'); }
+      else say('master', 'Panelnya terbuka, Nak: dudukan roda di dalam kotor oleh debu setahun. Bersihkan dulu — pilih kaleng oli di tas (ia berdenyut), lalu ketuk panel ini.');
       return;
     }
     if (st.quest === 'c4_pasang') {
-      var need = st.finalStage === 1 ? 'heartgear' : st.finalStage === 2 ? 'gearC' : st.finalStage === 3 ? 'moondial' : null;
-      var needName = { heartgear: 'Roda Jantung (terbesar)', gearC: 'Roda Gigi Bersih', moondial: 'Pengatur Bulan (terkecil)' };
+      var need = finalNeed(st);
+      var needName = FINAL_NEED_NAME;
       if (!need) return;
       if (sel === need) {
         inv().remove(need); inv().deselect();
@@ -3982,28 +4043,64 @@ WW.scenes = (function () {
           ]);
           WW.quests.set('c4_hadapi');
         }
+      } else if (sel === 'gearR') {
+        // Installing the rusty gear: name the missing step outright. This
+        // failure also arms the rag/gearR signposts (game.js).
+        var f1 = failPasang(); inv().deselect();
+        if (!inv().has('rag')) say('pip', 'Roda ini masih berkarat — tidak bisa dipasang sebelum bersih. Karat digosok pakai kain lap; lapnya ada di meja kerja.');
+        else if (f1 >= 2) say('master', 'Roda itu masih berkarat, Nak, dan panel menolak yang berkarat. Dengarkan: pilih KAIN LAP di tasmu, lalu ketuk RODA BERKARAT ini di tas, lalu GABUNGKAN. Karatnya luntur, rodanya bersih, baru ia boleh pulang ke panel.');
+        else say('pip', 'Roda ini masih berkarat — panelnya akan menolaknya. Bersihkan dulu: gosok pakai kain lap di tasmu (pilih lapnya, ketuk roda ini, GABUNGKAN).');
+      } else if (sel === 'oil' && need === 'gearC' && !inv().has('gearC')) {
+        var f2 = failPasang(); inv().deselect();
+        if (f2 >= 2) say('master', 'Minyak tidak mengangkat karat, Nak — ia hanya melicinkan. Yang mengangkat karat adalah gosokan kain lap pada roda berkaratnya. Di tasmu, keduanya. Gabungkan.');
+        else say('pip', 'Minyak ga ngangkat karat. Dudukan ini sudah bersih; yang belum bersih rodanya. Butuh sesuatu buat menggosoknya — kain lap.');
+      } else if (sel === 'rag' && need === 'gearC' && !inv().has('gearC')) {
+        failPasang(); inv().deselect();
+        say('pip', 'Lapnya jangan ke panel — panelnya sudah bersih. Gosokkan lap ini ke roda berkarat di tasmu: pilih lap, ketuk rodanya, GABUNGKAN.');
       } else if (sel === 'heartgear' || sel === 'gearC' || sel === 'moondial') {
+        failPasang();
         var cl3 = orderAlert('finalorder',
           'Urutan Terakhir punya urutannya sendiri, Pip — bukan begitu.',
           'Urutan Terakhir: pasang ' + needName[need] + ' dulu!');
-        if (cl3 >= 2) say('master', 'Dari yang terbesar ke yang terkecil, Nak. ' + needName[need] + ' dulu.');
-        else say('master', 'Seperti membebaskan gigi di dalam jam, Nak — hanya terbalik arahnya. Pikirkan ukurannya.');
-      } else if (sel) { inv().deselect(); say('pip', 'Itu tidak dipasang di sini. Urutannya: Roda Jantung, Roda Bersih, Pengatur Bulan.'); }
-      else say('master', 'Pilih rodanya di tasmu, Nak, lalu ketuk panel ini. Yang terbesar dulu: ' + needName[need] + '.');
+        if (cl3 >= 2) say('master', 'Dari yang terbesar ke yang terkecil, Nak. Sekarang giliran ' + needName[need] + ' — ia berdenyut di tasmu.');
+        else say('master', 'Seperti membebaskan gigi di dalam jam, Nak — hanya terbalik arahnya. Pikirkan ukurannya: sekarang giliran ' + needName[need] + '.');
+      } else if (sel) {
+        failPasang(); inv().deselect();
+        say('pip', inv().DEFS[sel].name + ' tidak dipasang di panel ini. Yang ditunggu panel sekarang: ' + needName[need] + (need === 'gearC' && !inv().has('gearC') ? ' — buat dulu dari kain lap + roda berkarat di tas.' : ' — pilih dia di tas, lalu ketuk panel ini.'));
+      } else {
+        // No item in hand: stage-correct wording (the old line said
+        // "Yang terbesar dulu" at EVERY stage, even for the smallest).
+        if (need === 'heartgear') say('master', 'Panelnya terbuka dan bersih, Nak. Yang terbesar dulu: pilih Roda Jantung di tasmu — ia berdenyut — lalu ketuk panel ini.');
+        else if (need === 'gearC' && !inv().has('gearC')) say('master', 'Berikutnya Roda Gigi Bersih, Nak — dan ia belum ada. Buatlah: gosok roda berkarat dengan kain lap di tasmu (pilih satu, ketuk yang lain, GABUNGKAN), lalu pasang ke panel ini.');
+        else if (need === 'gearC') say('master', 'Berikutnya: Roda Gigi Bersih. Pilih dia di tasmu — ia berdenyut — lalu ketuk panel ini.');
+        else say('master', 'Terakhir, yang terkecil: Pengatur Bulan. Pilih dia di tasmu — ia berdenyut — lalu ketuk panel ini.');
+      }
       return;
     }
     if (st.finalStage >= 4) say('pip', 'Semua roda terpasang. Jam ini utuh untuk pertama kalinya sejak setahun lalu.');
     else say('pip', 'Panel jam. Di sinilah semua roda akan pulang.');
   }
 
-  function workshopFinalCrank() {
+  function workshopFinalCrank(sel) {
     var st = S();
     if (st.quest !== 'c4_dentang') {
       if (!st.confronted) say('master', 'Belum, Nak. Ada ketukan di pintu yang harus dijawab sebelum fajar boleh dibunyikan.');
       else say('pip', 'Engkolnya menunggu langkah terakhir dari Urutan Terakhir.');
       return;
     }
-    if (st.wound) { say('pip', 'Sudah berdentang menunggu pintu. Satu langkah lagi: kuncinya.'); return; }
+    // Already wound: say so plainly and point at the door — never silently
+    // re-wind (the Bab 3–4 proxy looped here for ~20 steps). A wrong item
+    // in hand gets its own reason, not the same line again.
+    if (st.wound) {
+      if (sel === 'key') { inv().deselect(); say('pip', 'Engkolnya sudah selesai ✓. Kunci itu untuk gembok pintu — pilih kuncinya, lalu ketuk gemboknya.'); }
+      else if (sel === 'oil') { inv().deselect(); say('pip', 'Engkolnya sudah selesai ✓ dan tidak haus oli. Tinggal pintunya: kunci kuningan ke gembok.'); }
+      else if (sel) { inv().deselect(); say('pip', 'Engkolnya sudah selesai ✓. Yang kurang tinggal satu: kunci kuningan membuka gembok pintu.'); }
+      else say('pip', 'Engkolnya sudah selesai ✓. Tinggal pintunya — pilih kunci kuningan di tas, lalu ketuk gemboknya.');
+      return;
+    }
+    if (sel === 'key') { inv().deselect(); say('master', 'Kunci bukan engkol, Nak. Putar dulu dengan tangan kosong — kunci membuka SETELAH jamnya berdentang.'); return; }
+    if (sel === 'oil') { inv().deselect(); say('pip', 'Engkolnya tidak haus oli. Yang ini minta diputar — tangan kosong saja.'); return; }
+    if (sel) { inv().deselect(); say('pip', 'Simpan dulu itu. Engkol diputar dengan tangan kosong.'); return; }
     st.wound = true; chainSolved('finalorder'); st.winding = 1.4; WW.audio.wind();
     sayAll([
       { who: 'pip', text: 'Satu... dua... tiga putaran — dan kali ini untuk selamanya. BERDETAKLAH!' },
@@ -4038,7 +4135,8 @@ WW.scenes = (function () {
         { label: '"Terima kasih. Untuk semuanya."', cb: function () { farewell('thanks'); } },
         { label: '"Aku akan menjaganya. Sesuai urutan, selalu."', cb: function () { farewell('order'); } }
       ]);
-    } else if (sel) refuse('Bukan itu kuncinya, Nak. Kunci kuningan — untuk terakhir kalinya.', 'Urutan Terakhir: BUKA pakai kunci kuningan.');
+    } else if (sel === 'oil') refuse('Gembok fajar tidak haus oli, Nak. Ia minta kunci kuningan — untuk terakhir kalinya.', 'Urutan Terakhir: BUKA pakai kunci kuningan.');
+    else if (sel) refuse(inv().DEFS[sel].name + ' bukan kunci, Nak. Kunci kuningan — untuk terakhir kalinya.', 'Urutan Terakhir: BUKA pakai kunci kuningan.');
     else say('pip', 'Pilih kunci kuningan di tas, lalu ketuk gembok ini. Langkah terakhir.');
   }
 
@@ -4729,7 +4827,31 @@ WW.scenes = (function () {
       ]);
       return true;
     }
-    say('pip', 'Itu tidak bisa digabung. Bahkan Master pun tidak bisa menggabungkan apa pun dengan keju. ...Kecuali Moth.');
+    // Every failed combine says WHY and points at the missing step, with
+    // different words per pair (Bab 3–4 review's #1 fix: oil+rusty gear
+    // was refused generically twice and taught nothing). A failure at the
+    // Roda Bersih stage also arms the rag/gearR signposts.
+    var st = S();
+    var atCleanStage = st.quest === 'c4_pasang' && st.finalStage === 2 && !inv().has('gearC');
+    var fails = atCleanStage ? failPasang() : 0;
+    var has = function (id) { return a === id || b === id; };
+    if (pair === 'gearR+oil') {
+      if (fails >= 2) say('master', 'Minyak tidak mengangkat karat, Nak — ia hanya melicinkan yang sudah bersih. Karat luntur oleh GOSOKAN: kain lap pada roda berkaratnya. Keduanya ada di tasmu; gabungkan mereka.');
+      else say('pip', 'Minyak ga ngangkat karat. Rodanya tetap berkarat, cuma jadi licin. Butuh sesuatu buat menggosoknya — kain lap.');
+    } else if (pair === 'oil+rag') {
+      say('pip', 'Lap berminyak cuma memindahkan kotoran dari satu tempat ke tempat lain. Lap ini untuk menggosok roda berkarat — kering saja.');
+    } else if (has('gearR') && has('cheese')) {
+      say('pip', 'Keju di roda berkarat? Moth akan menganggap itu penghinaan. Karat digosok kain lap, bukan diberi makan.');
+    } else if (has('gearR')) {
+      var other = a === 'gearR' ? b : a;
+      say('pip', inv().DEFS[other].name + ' tidak membersihkan karat. Satu-satunya pasangan roda ini: kain lap, digosokkan sampai karatnya luntur.');
+    } else if (has('rag') && (has('gearC') || has('heartgear') || has('moondial'))) {
+      say('pip', 'Roda itu sudah bersih — tidak perlu dilap lagi. Yang menunggu panel sekarang bukan lap ini.');
+    } else if (has('cheese')) {
+      say('pip', 'Bahkan Master pun tidak bisa menggabungkan apa pun dengan keju. ...Kecuali Moth, dan dia tidak menggabung, dia memakan.');
+    } else {
+      say('pip', inv().DEFS[a].name + ' dan ' + inv().DEFS[b].name + ' tidak ditakdirkan bertemu. Di bengkel ini pasangan yang benar biasanya terasa masuk akal: yang kotor dengan yang membersihkan.');
+    }
     return false;
   }
 
@@ -5311,7 +5433,7 @@ WW.ui = (function () {
     for (var i = 0; i < lines.length; i++) ctx.fillText(lines[i], p.x + 40, p.y + 92 + i * 26);
     var q = WW.quests.current();
     ctx.fillStyle = '#ffd873'; ctx.font = 'bold 20px Georgia, serif';
-    ctx.fillText('Misi saat ini: ' + (q ? q.tracker : '—'), p.x + 40, p.y + 92 + lines.length * 26 + 22);
+    ctx.fillText('Misi saat ini: ' + WW.quests.trackerText(), p.x + 40, p.y + 92 + lines.length * 26 + 22);
     var hb = { x: p.x + 40, y: p.y + p.h - 76, w: 400, h: 56, label: 'MINTA PETUNJUK ANSELM (gratis)' };
     if (hintShown) {
       ctx.fillStyle = '#a8e6ff'; ctx.font = 'italic 18px Georgia, serif';
@@ -5654,7 +5776,7 @@ WW.ui = (function () {
     if (/^roof/.test(WW.state.scene)) return; // MENUNDUK lives there instead
     var q = WW.quests.current();
     ctx.font = '21px Georgia, serif';
-    var lines = q ? wrapCount(ctx, q.label, L.W - 80) : 1;
+    var lines = q ? wrapCount(ctx, WW.quests.trackerText(), L.W - 80) : 1;
     if (lines > 2) lines = 2;
     var h = 88 + lines * 29;
     var y = L.dlgBottom - h;
@@ -5664,7 +5786,7 @@ WW.ui = (function () {
     ctx.fillStyle = '#ffd873'; ctx.font = 'bold 20px Georgia, serif';
     ctx.fillText('MISI — BAB ' + WW.state.chapter + ': ' + WW.CHAPTERS[WW.state.chapter].title, 40, y + 36);
     ctx.fillStyle = '#f3ead2'; ctx.font = '21px Georgia, serif';
-    if (q) wrapTextLeft(ctx, q.label, 40, y + 68, L.W - 80, 29);
+    if (q) wrapTextLeft(ctx, WW.quests.trackerText(), 40, y + 68, L.W - 80, 29);
     ctx.fillStyle = '#9db8cc'; ctx.font = '16px Georgia, serif';
     ctx.fillText('Kenangan: ' + WW.quests.memoriesFound() + '/5   •   Ketuk ? untuk petunjuk Anselm (gratis)', 40, y + h - 14);
   }
@@ -6565,7 +6687,7 @@ var WW = window.WW || (window.WW = {});
     if (L.mode === 'land') {
       ctx.textAlign = 'center';
       ctx.fillStyle = '#ffe9a3';
-      ctx.fillText('MISI: ' + (q ? q.tracker : '—'), L.W / 2, 29);
+      ctx.fillText('MISI: ' + WW.quests.trackerText(), L.W / 2, 29);
       ctx.textAlign = 'right';
       ctx.fillStyle = '#b8ccd9';
       ctx.fillText('◆ ' + WW.quests.memoriesFound() + '/5    ' + fmtClock() + '    ketuk: ' + S.clicks, L.W - 16, 29);
@@ -6579,7 +6701,7 @@ var WW = window.WW || (window.WW = {});
       ctx.fillStyle = '#ffd873'; ctx.font = 'bold 20px Georgia, serif';
       ctx.fillText('MISI:', 16, L.trackerY);
       ctx.fillStyle = '#f3ead2'; ctx.font = '20px Georgia, serif';
-      ctx.fillText(q ? q.tracker : '—', 92, L.trackerY);
+      ctx.fillText(WW.quests.trackerText(), 92, L.trackerY);
     }
   }
 
@@ -6715,23 +6837,41 @@ var WW = window.WW || (window.WW = {});
   var QUEST_SPOT = {
     c1_buku: 'drawer', c1_putar: 'crank', c1_buka: 'lock', c1_rahasia: 'clockface',
     c2_masuk: 'smalldoor', c2_bandul: 'ladder', c2_dial: 'moondial', c2_keluar: 'door',
-    c3_atap1: 'exit', c3_atap2: 'exit', c3_atap3: 'exit', c3_lonceng: 'bell', c3_pulang: 'hatch',
+    c3_atap1: 'exit', c3_atap2: 'exit', c3_atap3: 'exit', c3_lonceng: 'bell',
     c4_bersih: 'clockface', c4_pasang: 'clockface', c4_hadapi: 'doorExit'
   };
   function questTarget() {
     var S = WW.state, q = S.quest;
     if (!q) return null;
-    if (q === 'c4_selamat') return S.scene === 'workshop' ? { kind: 'ghost', x: 776, y: 468 } : null;
+    if (q === 'c4_selamat' && S.scene === 'workshop') return { kind: 'ghost', x: 776, y: 468 };
     var id = QUEST_SPOT[q];
     if (q === 'c1_oli') id = S.oiled ? null : (WW.inventory.has('oil') ? 'hinge' : 'oilcan');
     else if (q === 'c2_gigi') id = !S.gearFreed.big ? 'gearbig' : !S.gearFreed.mid ? 'gearmid' : 'gearsmall';
     else if (q === 'c2_keluar') id = S.level === 'high' ? 'ladder' : 'door'; // the exit door is on the lower level: from the gantry, the way out starts at the ladder down
+    else if (q === 'c3_pulang') id = WW.inventory.has('rope') ? 'hatch' : 'rope'; // the rope is the sub-step: mark it first, the hatch after
     else if (q === 'c4_dentang') id = S.wound ? 'lock' : 'crank';
+    else if (q === 'c4_selamat') id = 'clockface';
     if (!id) return null;
+    // Benchview fallback (Bab 3–4 playtest: the marker vanished at the
+    // workbench close-up and the player wandered). The close-up has its
+    // own ids for the bench things; anything else the quest wants is out
+    // in the workshop, so the marker leads back through cu_back. The
+    // marker is never null while a quest has a next action.
+    if (S.scene === 'benchview') {
+      var CU = { oilcan: 'cu_oil', rag: 'cu_rag', gearR: 'cu_gear', cheese: 'cu_cheese', drawer: 'cu_drawer' };
+      id = CU[id] || 'cu_back';
+    }
     var list = allHotspots();
     for (var i = 0; i < list.length; i++) {
       var h = list[i];
       if (h.id === id && (!h.live || h.live())) return { kind: 'spot', id: id, x: h.x + h.w / 2, y: h.y };
+    }
+    // Mapped close-up thing already taken (or otherwise not live): still
+    // never null in benchview — lead back out.
+    if (S.scene === 'benchview' && id !== 'cu_back') {
+      for (var j = 0; j < list.length; j++) {
+        if (list[j].id === 'cu_back') return { kind: 'spot', id: 'cu_back', x: list[j].x + list[j].w / 2, y: list[j].y };
+      }
     }
     return null;
   }
@@ -6774,25 +6914,55 @@ var WW = window.WW || (window.WW = {});
   // out there, then a pulsing frame on the tool in the bag. (Threshold was
   // two failures; the Bab 2 regression playtest asked for one — the steps
   // before the first signpost felt under-guided.)
-  function subTarget() {
-    var S = WW.state;
-    if (S.quest !== 'c2_gigi' || !S.gearBlock) return null;
-    if ((S.questFails.c2_gigi || 0) < 1) return null;
-    if (WW.inventory.has('pasak')) return null; // the bag glow takes over
+  function spotById(id) {
     var list = allHotspots();
     for (var i = 0; i < list.length; i++) {
       var h = list[i];
-      if (h.id === 'toolbox' && (!h.live || h.live())) return { kind: 'spot', id: 'toolbox', x: h.x + h.w / 2, y: h.y };
+      if (h.id === id && (!h.live || h.live())) return { kind: 'spot', id: id, x: h.x + h.w / 2, y: h.y };
+    }
+    return null;
+  }
+  // The Roda Bersih stage: gearC does not exist yet and the player has
+  // already failed once trying to get past it (rusty install, oil combine,
+  // wrong item at the panel…). From that first failure the recipe's two
+  // halves earn the signposts — world marker on whichever half is still
+  // out there, bag glow on whichever half is carried.
+  function cleanGearStage(S) {
+    return S.quest === 'c4_pasang' && S.finalStage === 2 && !WW.inventory.has('gearC') &&
+      (S.questFails.c4_pasang || 0) >= 1;
+  }
+  function subTarget() {
+    var S = WW.state;
+    if (S.quest === 'c2_gigi' && S.gearBlock && (S.questFails.c2_gigi || 0) >= 1 &&
+        !WW.inventory.has('pasak')) return spotById('toolbox');
+    if (cleanGearStage(S)) {
+      var bench = S.scene === 'benchview';
+      if (!WW.inventory.has('rag')) return spotById(bench ? 'cu_rag' : 'rag');
+      if (!WW.inventory.has('gearR')) return spotById(bench ? 'cu_gear' : 'gearR');
     }
     return null;
   }
   function subToolItem() {
-    var S = WW.state;
-    if (S.quest !== 'c2_gigi' || !S.gearBlock) return null;
-    if ((S.questFails.c2_gigi || 0) < 1) return null;
-    if (!WW.inventory.has('pasak')) return null;
-    if (WW.inventory.selected() === 'pasak') return null;
-    return 'pasak';
+    var S = WW.state, sel = WW.inventory.selected();
+    if (S.quest === 'c2_gigi' && S.gearBlock && (S.questFails.c2_gigi || 0) >= 1 &&
+        WW.inventory.has('pasak') && sel !== 'pasak') return 'pasak';
+    // Bab 4: the thing the panel wants next pulses in the bag from the
+    // start of its stage (oil for BERSIHKAN, then each gear in order) —
+    // the eye goes to the bag instead of looping on the panel button.
+    if (S.quest === 'c4_bersih' && WW.inventory.has('oil') && sel !== 'oil') return 'oil';
+    if (S.quest === 'c4_pasang') {
+      var need = S.finalStage === 1 ? 'heartgear' : S.finalStage === 2 ? 'gearC' : S.finalStage === 3 ? 'moondial' : null;
+      if (need && WW.inventory.has(need) && sel !== need) return need;
+      if (cleanGearStage(S)) {
+        // Both halves carried: glow the one to tap next — the rag first,
+        // then the rusty gear once the rag is selected (the combine aim).
+        if (WW.inventory.has('rag') && WW.inventory.has('gearR'))
+          return sel === 'rag' ? 'gearR' : (sel === 'gearR' ? 'rag' : 'rag');
+        if (WW.inventory.has('rag') && sel !== 'rag') return 'rag';
+        if (WW.inventory.has('gearR') && sel !== 'gearR') return 'gearR';
+      }
+    }
+    return null;
   }
   WW.subToolItem = subToolItem; // inventory.js paints the pulsing bag frame
   function drawSubMarker(t) {
